@@ -1,0 +1,22 @@
+[project]
+name = "exo4-dashboard"
+version = "0.1.0"
+description = "Exercice 4 : tableau de bord Streamlit sur le Data Warehouse NYC Yellow Taxi"
+requires-python = ">=3.12"
+dependencies = [
+    "pandas>=2.2",
+    "plotly>=5.24",
+    "psycopg[binary]>=3.2",
+    "python-dotenv>=1.0",
+    "sqlalchemy>=2.0",
+    "streamlit>=1.50",
+]
+
+[dependency-groups]
+dev = [
+    "flake8>=7.1",
+    "pytest>=8.3",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
