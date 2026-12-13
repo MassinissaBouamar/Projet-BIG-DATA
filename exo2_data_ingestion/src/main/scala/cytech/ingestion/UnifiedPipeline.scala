@@ -21,13 +21,38 @@ import org.apache.spark.sql.functions._
  *
  * Precondition : dw.fact_trip et les dimensions existent deja.
  * A executer seul (pas en concurrence avec une autre ingestion mensuelle).
+ *
+ * Mois traite : option --month=AAAA-MM, sinon variable PIPELINE_MONTH,
+ * sinon 2026-01 (comportement d'origine). Exemple :
+ *   sbt "runMain cytech.ingestion.UnifiedPipeline --month=2026-02"
  */
 object UnifiedPipeline {
 
-  private val SourceFile = "yellow_tripdata_2026-01.parquet"
-  private val SourceMonth = "2026-01-01"
+  private val DefaultMonth = "2026-01"
+  private val MonthPattern = "(20[0-9]{2})-(0[1-9]|1[0-2])".r
   private val StagingTable = "staging.fact_trip_load"
   private val FinalTable = "dw.fact_trip"
+  // Verrou global : la table de staging est partagee par tous les mois.
+  private val StagingLockId = 202601L
+
+  /** Mois a traiter, valide au format AAAA-MM. */
+  private[ingestion] def resolveMonth(
+      args: Seq[String],
+      env: Map[String, String]
+  ): String = {
+    val fromArgs = args.collectFirst {
+      case a if a.startsWith("--month=") => a.stripPrefix("--month=")
+    }
+    val month = fromArgs
+      .orElse(env.get("PIPELINE_MONTH").filter(_.trim.nonEmpty))
+      .getOrElse(DefaultMonth)
+      .trim
+    require(
+      MonthPattern.matches(month),
+      s"Mois invalide : '$month'. Format attendu : AAAA-MM (ex. 2026-02)."
+    )
+    month
+  }
 
   // Colonnes uniquement : trip_id et ingested_at sont generes par Postgres.
   private val FactColumns = Seq(
@@ -60,9 +85,16 @@ object UnifiedPipeline {
     // --dry-run : aucun fichier ecrit, aucune table modifiee.
     val dryRun = args.contains("--dry-run")
     require(
-      args.forall(_ == "--dry-run"),
-      "Option inconnue. Utiliser --dry-run ou aucun argument."
+      args.forall(a => a == "--dry-run" || a.startsWith("--month=")),
+      "Option inconnue. Utiliser --dry-run et/ou --month=AAAA-MM."
     )
+
+    // Tous les noms dependants du mois sont derives d'une seule valeur.
+    val month = resolveMonth(args.toSeq, sys.env)
+    val SourceFile = s"yellow_tripdata_$month.parquet"
+    val SourceMonth = s"$month-01"
+    val outputSuffix = month.replace('-', '_')
+    println(s"=== MOIS TRAITE : $month ($SourceFile) ===")
 
     val endpoint = sys.env.getOrElse("S3_ENDPOINT", "http://localhost:9000")
     val bucket = sys.env.getOrElse("S3_BUCKET", "nyc-raw")
@@ -89,13 +121,14 @@ object UnifiedPipeline {
       // Un seul job a la fois utilise cette table de staging partagee.
       locked = scalarLong(
         control,
-        "SELECT CASE WHEN pg_try_advisory_lock(202601) THEN 1 ELSE 0 END"
+        s"SELECT CASE WHEN pg_try_advisory_lock($StagingLockId) " +
+          "THEN 1 ELSE 0 END"
       ) == 1
-      require(locked, "Une autre ingestion de janvier 2026 est en cours")
+      require(locked, "Une autre ingestion mensuelle est en cours")
 
       spark = SparkSession.builder()
-        .appName("NYC Taxi - Un seul job Spark, deux branches")
-        .master("local[2]")
+        .appName(s"NYC Taxi $month - Un seul job Spark, deux branches")
+        .master(sys.env.getOrElse("SPARK_MASTER", "local[2]"))
         .config("spark.sql.session.timeZone", "America/New_York")
         .config("spark.hadoop.fs.s3a.endpoint", endpoint)
         .config("spark.hadoop.fs.s3a.endpoint.region", "us-east-1")
@@ -114,8 +147,8 @@ object UnifiedPipeline {
       // Lecture UNIQUE de la source brute et construction du graphe
       // commun aux deux branches. DISK_ONLY evite d'occuper toute la RAM.
       val rawPath = s"s3a://$bucket/$SourceFile"
-      val processedPath = s"s3a://$bucket/processed/yellow_2026_01"
-      val rejectedPath = s"s3a://$bucket/quarantine/yellow_2026_01"
+      val processedPath = s"s3a://$bucket/processed/yellow_$outputSuffix"
+      val rejectedPath = s"s3a://$bucket/quarantine/yellow_$outputSuffix"
       val raw = spark.read.parquet(rawPath)
       val quality = QualityRules.validate(raw).persist(StorageLevel.DISK_ONLY)
       val cleaned = quality.filter(col("statut_qualite") =!= "REJETE")
@@ -132,9 +165,11 @@ object UnifiedPipeline {
       println(s"=== CONSERVEES : $total ; REJETEES : $rejectedCount ===")
       quality.groupBy("statut_qualite").count().show(truncate = false)
 
-      // S'il existe des dates hors du calendrier SQL ou des valeurs qui ne
-      // tiendraient pas en base, on bloque plutot que de perdre des lignes.
-      val eligible = cleaned.filter(
+      // Contrat du Data Warehouse : dates couvertes par dim_date, montants
+      // et durees representables en SQL. Les courses qui ne le respectent
+      // pas ne sont pas perdues : elles rejoignent la quarantaine avec le
+      // motif HORS_CONTRAT_DW (sur janvier 2026, aucune course concernee).
+      val dwContract =
         to_date(col("tpep_pickup_datetime"))
           .between("2020-01-01", "2035-12-31") &&
         to_date(col("tpep_dropoff_datetime"))
@@ -147,20 +182,31 @@ object UnifiedPipeline {
         expr("tip_amount IS NULL OR try_cast(tip_amount AS DECIMAL(14,2)) IS NOT NULL") &&
         expr("timestampdiff(SECOND, tpep_pickup_datetime, " +
           "tpep_dropoff_datetime) BETWEEN 0 AND 2147483647")
-      )
+      // Une condition NULL compte comme non respectee.
+      val respectsContract = coalesce(dwContract, lit(false))
+
+      val eligible = cleaned.filter(respectsContract)
+      val outOfContract = cleaned.filter(!respectsContract)
+        .withColumn("motifs_rejet", lit("HORS_CONTRAT_DW"))
+        .withColumn("statut_qualite", lit("REJETE"))
+      val quarantine = rejected.unionByName(outOfContract)
 
       val eligibleCount = eligible.count()
+      val outOfContractCount = total - eligibleCount
+      val quarantineCount = rejectedCount + outOfContractCount
       println(s"Courses eligibles au schema SQL : $eligibleCount")
-      require(
-        eligibleCount == total,
-        s"${total - eligibleCount} courses ne respectent pas les contraintes " +
-        "du Data Warehouse. Aucun chargement effectue : analyser ces lignes."
-      )
+      if (outOfContractCount > 0) {
+        println(
+          s"ATTENTION : $outOfContractCount courses hors contrat du Data " +
+          "Warehouse, placees en quarantaine (motif HORS_CONTRAT_DW)."
+        )
+      }
 
       if (dryRun) {
         println(
-          s"=== DRY-RUN OK : $originalCount lignes, $total conservees, " +
-          s"$rejectedCount rejetees, $eligibleCount compatibles SQL ==="
+          s"=== DRY-RUN OK : $originalCount lignes, $eligibleCount " +
+          s"chargeables, $quarantineCount en quarantaine " +
+          s"($rejectedCount rejetees + $outOfContractCount hors contrat) ==="
         )
         return
       }
@@ -168,13 +214,13 @@ object UnifiedPipeline {
       // Branche 1 : ecriture des deux sorties RustFS a partir du meme
       // DataFrame valide. Le fichier Parquet brut n'est jamais modifie.
       println("=== BRANCHE 1 : ECRITURE PARQUET VERS RUSTFS ===")
-      cleaned.write.mode("overwrite").parquet(processedPath)
-      rejected.write.mode("overwrite").parquet(rejectedPath)
+      eligible.write.mode("overwrite").parquet(processedPath)
+      quarantine.write.mode("overwrite").parquet(rejectedPath)
 
       val savedClean = spark.read.parquet(processedPath).count()
       val savedRejected = spark.read.parquet(rejectedPath).count()
       require(
-        savedClean == total && savedRejected == rejectedCount,
+        savedClean == eligibleCount && savedRejected == quarantineCount,
         s"Relecture RustFS incoherente : $savedClean / $savedRejected"
       )
       println(s"=== BRANCHE 1 OK : $savedClean + $savedRejected ===")
@@ -326,7 +372,7 @@ object UnifiedPipeline {
       if (spark != null) spark.stop()
       if (locked) {
         try {
-          execute(control, "SELECT pg_advisory_unlock(202601)")
+          execute(control, s"SELECT pg_advisory_unlock($StagingLockId)")
         } catch {
           case _: Throwable => ()
         }
