@@ -23,3 +23,17 @@ Compile / run / javaOptions ++= Seq(
   "--add-opens=java.base/sun.util.calendar=ALL-UNNAMED",
   "--add-exports=java.base/sun.nio.ch=ALL-UNNAMED"
 )
+
+// Exercice 6 : `sbt packageJob` copie le jar du projet et toutes ses
+// dependances dans target/job/lib. Airflow lance ensuite le job avec
+// `java -cp "target/job/lib/*" <classe>`, sans sbt dans le conteneur.
+lazy val packageJob = taskKey[File]("Prepare target/job/lib pour Airflow")
+
+packageJob := {
+  val dest = target.value / "job" / "lib"
+  IO.delete(dest)
+  val jars = (Runtime / fullClasspathAsJars).value.map(_.data)
+  jars.foreach(jar => IO.copyFile(jar, dest / jar.getName))
+  streams.value.log.info(s"${jars.size} jars copies dans $dest")
+  dest
+}

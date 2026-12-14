@@ -86,9 +86,71 @@ services:
       timeout: 5s
       retries: 10
 
+  # Exercice 6 : orchestration Airflow (voir exo6_orchestration/README.md).
+  # Base de metadonnees propre a Airflow, separee du Data Warehouse.
+  airflow-db:
+    image: postgres:17
+    container_name: airflow-db
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: airflow
+      POSTGRES_DB: airflow
+    volumes:
+      - airflow-db-data:/var/lib/postgresql/data
+    networks:
+      - spark-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U airflow -d airflow"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  airflow:
+    build: ./exo6_orchestration
+    image: nyc-airflow:3.4.1
+    container_name: airflow
+    command: standalone
+    depends_on:
+      airflow-db:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      rustfs:
+        condition: service_started
+    ports:
+      - "8088:8080"  # interface Airflow (8080 est pris par spark-master)
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@airflow-db:5432/airflow
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__DEFAULT_TIMEZONE: Europe/Paris
+      # Environnement local de TP : pas d'ecran de connexion.
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "true"
+      # Acces aux donnees depuis le reseau Docker (noms des services).
+      AWS_ACCESS_KEY_ID: rustfsadmin
+      AWS_SECRET_ACCESS_KEY: rustfsadmin
+      S3_ENDPOINT: http://rustfs:9000
+      S3_BUCKET: nyc-raw
+      PG_HOST: postgres
+      PG_PORT: "5432"
+      PG_DB: ${POSTGRES_DB:-nyc_dw}
+      PG_USER: ${POSTGRES_USER:-nyc}
+      PG_PASSWORD: ${POSTGRES_PASSWORD:-nyc_dw}
+      PG_JDBC_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-nyc_dw}
+      PROJET_DIR: /opt/projet
+    volumes:
+      - ./exo6_orchestration/dags:/opt/airflow/dags:ro
+      - ./exo6_orchestration/tests:/opt/airflow/tests:ro
+      - ./exo1_data_retrieval:/opt/projet/exo1_data_retrieval:ro
+      - ./exo2_data_ingestion:/opt/projet/exo2_data_ingestion:ro
+      - ./exo3_sql_olap:/opt/projet/exo3_sql_olap:ro
+    networks:
+      - spark-net
+
 volumes:
   rustfs-data:
   postgres-data:
+  airflow-db-data:
 
 networks:
   spark-net:

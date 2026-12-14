@@ -52,6 +52,17 @@ $env:PG_PASSWORD=Read-Host "Mot de passe PostgreSQL"
 
 Les identifiants `rustfsadmin` sont ceux du Docker Compose **de développement local** ; utiliser les vrais paramètres si le projet a été personnalisé. Ne pas enregistrer de mot de passe dans le code ou dans un fichier Git.
 
+## Choisir le mois traité (exercice 6)
+
+Par défaut le pipeline traite janvier 2026. Pour un autre mois (le Parquet brut `yellow_tripdata_AAAA-MM.parquet` doit être à la racine du bucket) :
+
+```bash
+sbt "runMain cytech.ingestion.UnifiedPipeline --month=2026-02 --dry-run"
+sbt "runMain cytech.ingestion.UnifiedPipeline --month=2026-02"
+```
+
+Les sorties deviennent `processed/yellow_2026_02` et `quarantine/yellow_2026_02`. Les courses hors contrat du Data Warehouse (dates hors calendrier SQL, durée négative, montants non représentables) sont placées en quarantaine avec le motif `HORS_CONTRAT_DW` au lieu de bloquer le chargement. L'orchestration mensuelle avec Airflow est décrite dans `exo6_orchestration/README.md`.
+
 ## 2. Première vérification non destructive
 
 ```powershell
