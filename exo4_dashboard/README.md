@@ -56,3 +56,10 @@ uv run flake8 app.py requetes.py tests/
 ```
 
 Les fonctions sont documentées au format NumpyDoc. Les valeurs des filtres sont toujours passées en paramètres SQL (jamais concaténées dans la requête).
+
+## Dépannage
+
+- **`permission denied` sur `/var/run/docker.sock`** : l'utilisateur n'est pas dans le groupe `docker`. Préfixer les commandes par `sudo` ou lancer `sudo usermod -aG docker $USER` puis se reconnecter.
+- **Streamlit demande un e-mail au premier lancement** : laisser vide et appuyer sur Entrée.
+- **Les chiffres ne bougent pas après une nouvelle ingestion** : les requêtes sont en cache 10 minutes, cliquer sur **Rafraîchir les données**.
+- **`Connexion a PostgreSQL impossible`** : vérifier que le conteneur tourne (`docker compose ps`) et que le mot de passe du `.env` à la racine est celui utilisé à la création de la base.
