@@ -12,9 +12,13 @@ exo5_ml_prediction_service/
 ├── preparation.py      # chargement depuis RustFS, features et nettoyage
 ├── train.py            # entraînement et évaluation (RMSE)
 ├── predict.py          # prédiction avec le modèle sauvegardé
+├── api.py              # API FastAPI : GET /predict renvoie le prix
+├── zones.py            # nom de zone -> LocationID (taxi_zone_lookup.csv)
 ├── app.py              # front-end Streamlit
 └── tests/
-    └── test_donnees.py # tests sur les données d'entraînement et d'inférence
+    ├── test_donnees.py # tests sur les données d'entraînement et d'inférence
+    ├── test_zones.py   # recherche des zones
+    └── test_api.py     # tests de l'API (faux modèle, pas besoin de modele.joblib)
 ```
 
 ## Prérequis
@@ -34,13 +38,49 @@ uv run python predict.py    # prédit le prix de deux courses d'exemple
 uv run streamlit run app.py # ouvre le front-end sur http://localhost:8501
 ```
 
-Le fichier `modele.joblib` (environ 70 Mo) n'est pas versionné, il faut lancer `train.py` avant `predict.py` ou `app.py`.
+Le fichier `modele.joblib` (environ 70 Mo) n'est pas versionné, il faut lancer `train.py` avant `predict.py`, `api.py` ou `app.py`.
+
+## API
+
+```bash
+uv run uvicorn api:app --port 8000
+```
+
+```bash
+curl "http://localhost:8000/predict?depart=Midtown%20Center&arrivee=JFK%20Airport&distance=17.5&duree=50&date=2026-01-15T08:30:00"
+```
+
+```json
+{"prix": 92.75, "devise": "USD",
+ "depart": {"id": 161, "zone": "Midtown Center", "arrondissement": "Manhattan"},
+ "arrivee": {"id": 132, "zone": "JFK Airport", "arrondissement": "Queens"},
+ "distance_miles": 17.5, "duree_min": 50.0, "date_depart": "2026-01-15T08:30"}
+```
+
+| Paramètre | Obligatoire | Valeurs |
+|---|---|---|
+| `depart`, `arrivee` | oui | nom de zone de `taxi_zone_lookup.csv` (sans tenir compte des majuscules) ou numéro 1 à 265 |
+| `distance` | oui | miles, entre 0 (exclu) et 100 |
+| `duree` | oui | minutes, entre 1 et 180 |
+| `date` | non | date et heure de départ (`2026-01-15T08:30:00`), maintenant par défaut |
+
+Les bornes de distance et de durée sont celles du nettoyage avant l'entraînement : le modèle n'a jamais vu de courses en dehors.
+
+| Code | Cas |
+|---|---|
+| 200 | prix estimé |
+| 400 | nom de zone ambigu (ex. `Corona` = zones 56 et 57) : donner le numéro |
+| 404 | zone inconnue |
+| 422 | paramètre manquant ou hors bornes |
+| 503 | `modele.joblib` absent : lancer `train.py` |
+
+`GET /health` indique si le modèle est chargé. La documentation interactive est sur http://localhost:8000/docs.
 
 ## Tests et qualité du code
 
 ```powershell
 uv run pytest
-uv run flake8 preparation.py train.py predict.py app.py tests/
+uv run flake8 preparation.py train.py predict.py api.py zones.py app.py tests/
 ```
 
 La documentation des fonctions a été générée avec `pyment` au format NumpyDoc.

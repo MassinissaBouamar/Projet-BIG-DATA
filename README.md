@@ -50,7 +50,7 @@ NYC TLC — fichiers Parquet mensuels
 ├── exo2_data_ingestion/         # Pipeline Spark à deux branches (Scala)
 ├── exo3_sql_olap/               # Schéma SQL du Data Warehouse
 ├── exo4_dashboard/              # Dashboard Streamlit
-├── exo5_ml_prediction_service/  # Modèle ML et front Streamlit
+├── exo5_ml_prediction_service/  # Modèle ML, API FastAPI et front Streamlit
 └── exo6_orchestration/          # DAG Airflow
 ```
 

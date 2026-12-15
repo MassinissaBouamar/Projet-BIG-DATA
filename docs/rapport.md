@@ -253,6 +253,20 @@ La durée réelle n'est connue qu'**à la fin** de la course. Dans notre applica
 - **Tests unitaires** (`pytest`) sur les données d'entrée, à l'entraînement **et** à l'inférence : calcul des features, suppression des valeurs aberrantes, colonnes attendues, absence de la cible en entrée, erreur si une colonne manque.
 - **Front-end Streamlit** (`app.py`) pour saisir une course et obtenir le prix estimé.
 
+### API de prédiction (FastAPI)
+
+Le modèle est aussi exposé par une API (`api.py`), comme dans le schéma d'architecture du cours :
+
+```text
+GET http://localhost:8000/predict?depart=Midtown%20Center&arrivee=JFK%20Airport&distance=17.5&duree=50&date=2026-01-15T08:30:00
+-> HTTP 200 {"prix": 92.75, "devise": "USD", "depart": {"id": 161, ...}, "arrivee": {"id": 132, ...}, ...}
+```
+
+- Les zones se donnent par leur **nom** (`JFK Airport`) ou leur numéro : l'API les convertit avec le même référentiel `taxi_zone_lookup.csv` que l'exercice 3.
+- Les entrées sont **validées** avant d'arriver au modèle : distance entre 0 et 100 miles et durée entre 1 et 180 minutes (les bornes du nettoyage avant entraînement), sinon HTTP 422 ; zone inconnue → 404 ; nom ambigu (`Corona` correspond à deux zones) → 400 ; modèle pas encore entraîné → 503.
+- Le modèle est chargé une seule fois au démarrage, pas à chaque requête.
+- 15 tests (`tests/test_api.py`) avec le `TestClient` de FastAPI et un faux modèle : ils tournent sans `modele.joblib` et vérifient aussi que les features envoyées au modèle sont les bonnes.
+
 ---
 
 ## 7. Exercice 6 (optionnel) — Orchestration avec Airflow
