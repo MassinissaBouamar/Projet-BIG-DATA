@@ -135,7 +135,23 @@ object QualityRules {
     Rule("ZONE_INCONNUE", blocking = false,
       s"Zone de depart ou d'arrivee $UnknownZone (Unknown dans le referentiel)",
       col("PULocationID") === UnknownZone ||
-        col("DOLocationID") === UnknownZone)
+        col("DOLocationID") === UnknownZone),
+    Rule("COMPOSANTE_NEGATIVE", blocking = false,
+      "Au moins une composante tarifaire negative",
+      FareComponents.map(c => col(c) < 0).reduce(_ || _)),
+    Rule("MTA_TAX_HORS_BAREME", blocking = false,
+      "mta_tax different de 0 ou 0,50 $ (en valeur absolue)",
+      !abs(col("mta_tax")).isin(0.0, 0.5)),
+    Rule("SURCHARGE_HORS_BAREME", blocking = false,
+      "improvement_surcharge different de 0, 0,30 ou 1 $ (valeur absolue)",
+      !abs(col("improvement_surcharge")).isin(0.0, 0.3, 1.0)),
+    Rule("TARIF_NUL_MONTANT_POSITIF", blocking = false,
+      "Tarif au compteur nul mais montant total positif",
+      col("fare_amount") === 0 && total > 0),
+    Rule("POURBOIRE_ESPECES", blocking = false,
+      "Pourboire renseigne pour un paiement en especes " +
+        "(non enregistre d'apres le dictionnaire TLC)",
+      col("payment_type") === CashPayment && col("tip_amount") > 0)
   )
 
   val BlockingRules: Seq[Rule] = Rules.filter(_.blocking)

@@ -193,6 +193,55 @@ class QualityRulesSpec extends AnyFunSuite with Matchers with SparkTestSession {
       ._1 shouldBe QualityRules.Valide
   }
 
+  test("chaque composante tarifaire negative declenche COMPOSANTE_NEGATIVE") {
+    val negatives = Seq(
+      validTrip.copy(fare_amount = Some(-1.0)),
+      validTrip.copy(extra = Some(-1.0)),
+      validTrip.copy(tip_amount = Some(-1.0)),
+      validTrip.copy(tolls_amount = Some(-1.0)),
+      validTrip.copy(congestion_surcharge = Some(-2.5)),
+      validTrip.copy(Airport_fee = Some(-1.75)),
+      validTrip.copy(cbd_congestion_fee = Some(-0.75))
+    )
+    classify(negatives: _*).foreach { case (statut, motifs, alertes) =>
+      motifs shouldBe empty
+      alertes should contain("COMPOSANTE_NEGATIVE")
+      statut shouldBe QualityRules.AVerifier
+    }
+    QualityRules.FareComponents should have size 9
+  }
+
+  test("une annulation (montants negatifs aux baremes) n'est pas hors bareme") {
+    val (_, _, alertes) = single(validTrip.copy(
+      mta_tax = Some(-0.5), improvement_surcharge = Some(-1.0)))
+    alertes should contain("COMPOSANTE_NEGATIVE")
+    alertes should not contain "MTA_TAX_HORS_BAREME"
+    alertes should not contain "SURCHARGE_HORS_BAREME"
+  }
+
+  test("mta_tax hors bareme (0 ou 0,50 $) : alerte") {
+    assertAlert(validTrip.copy(mta_tax = Some(0.8)), "MTA_TAX_HORS_BAREME")
+    single(validTrip.copy(mta_tax = Some(0.0)))._1 shouldBe QualityRules.Valide
+  }
+
+  test("improvement_surcharge hors bareme (0, 0,30 ou 1 $) : alerte") {
+    assertAlert(validTrip.copy(improvement_surcharge = Some(0.5)),
+      "SURCHARGE_HORS_BAREME")
+    single(validTrip.copy(improvement_surcharge = Some(0.3)))._1 shouldBe
+      QualityRules.Valide
+  }
+
+  test("tarif nul avec montant total positif : alerte") {
+    assertAlert(validTrip.copy(fare_amount = Some(0.0)),
+      "TARIF_NUL_MONTANT_POSITIF")
+  }
+
+  test("pourboire declare sur un paiement en especes : alerte") {
+    assertAlert(validTrip.copy(payment_type = Some(2L)), "POURBOIRE_ESPECES")
+    single(validTrip.copy(payment_type = Some(2L), tip_amount = Some(0.0)))
+      ._1 shouldBe QualityRules.Valide
+  }
+
   test("les composantes facultatives absentes ne declenchent aucune alerte") {
     single(validTrip.copy(congestion_surcharge = None, Airport_fee = None,
       cbd_congestion_fee = None))._1 shouldBe QualityRules.Valide
