@@ -1,4 +1,4 @@
-# Exercice 5 — Prédiction du prix d'une course
+# Exercice 5 : prédiction du prix d'une course
 
 On entraîne un modèle de machine learning qui prédit le prix payé (`total_amount`) d'une course de taxi jaune à New York.
 
@@ -31,11 +31,11 @@ exo5_ml_prediction_service/
 
 Depuis le dossier `exo5_ml_prediction_service` :
 
-```powershell
+```bash
 uv sync
 uv run python train.py      # entraîne le modèle et crée modele.joblib
 uv run python predict.py    # prédit le prix de deux courses d'exemple
-uv run streamlit run app.py # ouvre le front-end sur http://localhost:8501
+uv run streamlit run app.py --server.port 8502  # front-end sur http://localhost:8502
 ```
 
 Le fichier `modele.joblib` (environ 70 Mo) n'est pas versionné, il faut lancer `train.py` avant `predict.py`, `api.py` ou `app.py`.
@@ -78,8 +78,8 @@ Les bornes de distance et de durée sont celles du nettoyage avant l'entraîneme
 
 ## Tests et qualité du code
 
-```powershell
-uv run pytest
+```bash
+uv run pytest                # 29 tests
 uv run flake8 preparation.py train.py predict.py api.py zones.py app.py tests/
 ```
 
