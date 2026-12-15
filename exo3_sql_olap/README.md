@@ -32,7 +32,7 @@ Les scripts peuvent être relancés sans rien casser (`IF NOT EXISTS`, `ON CONFL
 Depuis la racine du dépôt. Ce dossier est monté dans le conteneur sous `/sql`.
 
 ```bash
-docker compose up -d postgres
+docker compose up -d --wait postgres   # attend que PostgreSQL soit prêt
 for f in creation insertion import_zones verification; do
   docker compose exec -T postgres psql -U nyc -d nyc_dw -v ON_ERROR_STOP=1 -f /sql/$f.sql
 done

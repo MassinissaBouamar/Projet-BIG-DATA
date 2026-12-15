@@ -64,8 +64,8 @@ Depuis la racine du dépôt. Les identifiants sont ceux de développement défin
 dans `docker-compose.yml`.
 
 ```bash
-# 1. Infrastructure
-docker compose up -d rustfs postgres
+# 1. Infrastructure (--wait attend que PostgreSQL accepte les connexions)
+docker compose up -d --wait rustfs postgres
 
 # 2. Data Warehouse (exo 3)
 for f in creation insertion import_zones; do
