@@ -16,7 +16,7 @@ s3a://nyc-raw/yellow_tripdata_2026-01.parquet  (BRUT, jamais écrasé)
                                            du lot janvier dans dw.fact_trip
 ```
 
-`QualityRules.scala`, `Main.scala`, `PostgresPilot.scala` et `PostgresFull.scala` ne sont **pas remplacés**. Pour la démonstration finale, utiliser `UnifiedPipeline`.
+`UnifiedPipeline` est le seul point d'entrée de l'exercice 2 : les prototypes `Main.scala` (branche 1 seule), `PostgresPilot.scala` et `PostgresFull.scala` ont été retirés (ils restent dans l'historique Git). Le contrat qualité est documenté dans `README.md`.
 
 ## Pré-requis
 

@@ -4,7 +4,16 @@ ThisBuild / scalaVersion := "2.13.18"
 
 lazy val root = (project in file("."))
   .settings(
-    name := "exo2_data_ingestion"
+    name := "exo2_data_ingestion",
+    // `sbt run` lance directement le pipeline unifie (branches 1 et 2).
+    Compile / run / mainClass := Some("cytech.ingestion.UnifiedPipeline"),
+    // Les tests creent une SparkSession locale : JVM separee et memes
+    // options d'acces Java que pour `run` (Java 17).
+    Test / fork := true,
+    Test / javaOptions ++= Seq(
+      "--add-opens=java.base/sun.util.calendar=ALL-UNNAMED",
+      "--add-exports=java.base/sun.nio.ch=ALL-UNNAMED"
+    )
   )
 
 // https://mvnrepository.com/artifact/org.apache.spark/spark-core

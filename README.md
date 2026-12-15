@@ -101,8 +101,8 @@ Pour le modèle ML et Airflow, voir les README de `exo5_ml_prediction_service/` 
 | Indicateur | Courses |
 |---|---:|
 | Lignes brutes | 3 724 889 |
-| `VALIDE` | 2 552 515 |
-| `A_VERIFIER` | 1 172 373 |
+| `VALIDE` | 2 390 535 |
+| `A_VERIFIER` | 1 334 353 |
 | `REJETE` (quarantaine) | 1 |
 | Chargées dans `dw.fact_trip` | 3 724 888 |
 

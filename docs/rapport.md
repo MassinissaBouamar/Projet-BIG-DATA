@@ -62,8 +62,10 @@ Les règles s'appuient sur le dictionnaire de données officiel de NYC TLC. Chaq
 | Statut | Signification | Exemples de règles |
 |---|---|---|
 | `REJETE` | Donnée inexploitable, mise en quarantaine | date de départ ou d'arrivée manquante, arrivée avant le départ, distance négative ou manquante, montant manquant |
-| `A_VERIFIER` | Donnée conservée mais suspecte (alertes listées) | distance nulle, montant négatif (remboursement / litige), fournisseur, code tarifaire ou moyen de paiement hors référentiel, nombre de passagers ≤ 0, zone invalide |
+| `A_VERIFIER` | Donnée conservée mais suspecte (alertes listées) | distance nulle, montant négatif (remboursement / litige), fournisseur, code tarifaire ou moyen de paiement hors référentiel, nombre de passagers ≤ 0 ou > 6, zone invalide ou inconnue (264), composante tarifaire négative ou hors barème, durée nulle ou > 24 h, distance > 200 miles |
 | `VALIDE` | Aucune anomalie | — |
+
+Au total 33 règles (6 bloquantes, 27 alertes), détaillées une par une dans `exo2_data_ingestion/README.md`. Avant de valider, le job convertit le DataFrame brut en `Dataset[TripRecord]` (une case class des 20 colonnes TLC, en `Option`) : si une colonne obligatoire manque, il s'arrête dès la lecture.
 
 Le choix de **ne pas supprimer** les lignes `A_VERIFIER` est volontaire : un montant négatif, par exemple, correspond souvent à un remboursement réel. Supprimer ces lignes fausserait le chiffre d'affaires. On les garde, mais on les marque, et le dashboard permet de les filtrer.
 
@@ -91,8 +93,8 @@ Conséquences :
 | Indicateur | Courses |
 |---|---:|
 | Lignes brutes lues | 3 724 889 |
-| `VALIDE` | 2 552 515 |
-| `A_VERIFIER` | 1 172 373 |
+| `VALIDE` | 2 390 535 |
+| `A_VERIFIER` | 1 334 353 |
 | `REJETE` (quarantaine) | 1 |
 | Écrites en Parquet (branche 1) | 3 724 888 |
 | Chargées dans `dw.fact_trip` (branche 2) | 3 724 888 |
@@ -213,9 +215,9 @@ Les trajets les plus fréquents sont des **trajets courts à l'intérieur de Man
 
 ![Qualité des données](images/08-qualite.png)
 
-- **68,5 %** des courses sont `VALIDE` et **31,5 %** sont `A_VERIFIER`.
-- Les trois alertes principales (`PASSAGERS_A_VERIFIER`, `FLAG_INVALIDE`, `TARIF_INCONNU`) touchent chacune environ 1,1 million de courses. Ce nombre est très proche de celui des courses payées en **Flex Fare** (29,2 %). Il s'agit donc probablement des mêmes courses, pour lesquelles le nombre de passagers, le code tarifaire et l'indicateur `store_and_fwd_flag` ne sont pas renseignés dans le fichier source. Ce sont des champs manquants, pas des courses fausses : cela confirme notre choix de les **garder et de les marquer** plutôt que de les supprimer.
-- Les alertes `DISTANCE_NULLE` (environ 120 000 courses) et `MONTANT_NEGATIF` (environ 40 000, des remboursements ou des annulations) sont beaucoup plus rares.
+- **64,2 %** des courses sont `VALIDE` et **35,8 %** sont `A_VERIFIER`.
+- Les trois alertes principales (`PASSAGERS_MANQUANTS`, `FLAG_MANQUANT`, `TARIF_MANQUANT`) touchent chacune environ 1,1 million de courses. Ce nombre est très proche de celui des courses payées en **Flex Fare** (29,2 %). Il s'agit donc probablement des mêmes courses, pour lesquelles le nombre de passagers, le code tarifaire et l'indicateur `store_and_fwd_flag` ne sont pas renseignés dans le fichier source. Ce sont des champs manquants, pas des courses fausses : cela confirme notre choix de les **garder et de les marquer** plutôt que de les supprimer.
+- Les alertes `DISTANCE_NULLE` (environ 126 000 courses), `TARIF_NON_RENSEIGNE` (code 99, environ 111 000), `DUREE_NULLE` (environ 45 000), `COMPOSANTE_NEGATIVE` et `MONTANT_NEGATIF` (environ 40 000 chacune, des remboursements ou des annulations) et `PASSAGERS_ZERO` (environ 15 000) sont beaucoup plus rares. Les autres alertes touchent moins de 10 000 courses chacune.
 
 ---
 
