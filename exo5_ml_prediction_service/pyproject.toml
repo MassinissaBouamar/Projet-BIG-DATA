@@ -19,7 +19,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     "flake8>=7.5.0",
-    "httpx>=0.29.0",
+    "httpx2>=2.18.1",
     "pyment>=0.3.3",
     "pytest>=9.2.0",
 ]
