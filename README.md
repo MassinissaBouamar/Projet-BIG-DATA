@@ -1,15 +1,15 @@
-# Projet BIG DATA — Data Engineering pour l'intelligence artificielle
+# Projet Big Data : Data Engineering pour l'intelligence artificielle
 
-Projet de groupe réalisé dans le cadre du cours **Data Engineering pour l'intelligence artificielle** à CY Tech.
+Projet de groupe du cours Data Engineering pour l'intelligence artificielle, à CY Tech.
 
-Pipeline complet sur les données **NYC TLC Yellow Taxi** : collecte dans un Data Lake, contrôle qualité, alimentation d'un Data Warehouse, visualisation, prédiction du prix d'une course et orchestration mensuelle.
+On construit un pipeline complet sur les données NYC TLC Yellow Taxi : collecte dans un Data Lake, contrôle qualité, chargement d'un Data Warehouse, visualisation, prédiction du prix d'une course et orchestration mensuelle.
 
-📄 **Rapport : [docs/rapport.md](docs/rapport.md)**
+Le rapport est dans [docs/rapport.md](docs/rapport.md).
 
 ## Architecture
 
 ```text
-NYC TLC — fichiers Parquet mensuels
+NYC TLC, fichiers Parquet mensuels
              |
              v   Exo 1 (Scala)
        RustFS / S3 (Data Lake)
@@ -24,21 +24,21 @@ NYC TLC — fichiers Parquet mensuels
  + quarantaine (RustFS)         -> PostgreSQL (Exo 3, flocon)
         |                            |
         v Exo 5                      v Exo 4
- Modèle ML (Python)             Dashboard Streamlit
+ Modèle ML + API FastAPI        Dashboard Streamlit
 
  Exo 6 : DAG Airflow mensuel (collecte -> entrepôt -> pipeline -> contrôle)
 ```
 
-## Avancement
+## Contenu
 
-| Exercice | Description | État |
-|---|---|---|
-| 1 | Collecte directe NYC → RustFS (Scala, SHA-256, tests) | ✅ Terminé |
-| 2 | Job Spark unique à deux branches (Parquet + PostgreSQL, idempotent) | ✅ Terminé |
-| 3 | Data Warehouse PostgreSQL en flocon (`creation.sql`, `insertion.sql`) | ✅ Terminé |
-| 4 | Dashboard Streamlit connecté à PostgreSQL | ✅ Terminé |
-| 5 | Prédiction du prix (forêt aléatoire, RMSE 7,68) + front Streamlit | ✅ Terminé |
-| 6 (optionnel) | Orchestration mensuelle avec Airflow | ✅ Terminé |
+| Exercice | Ce qui est fait | Tests |
+|---|---|---:|
+| 1 | Collecte directe NYC → RustFS, vérifiée par SHA-256 | 12 |
+| 2 | Job Spark unique à deux branches (Parquet + PostgreSQL), Dataset typé, contrat qualité de 33 règles | 60 |
+| 3 | Data Warehouse PostgreSQL en flocon (`creation.sql`, `insertion.sql`, `import_zones.sql`) | scripts de vérification SQL |
+| 4 | Dashboard Streamlit branché sur PostgreSQL | 5 |
+| 5 | Prédiction du prix (forêt aléatoire, RMSE 7,68), API FastAPI et front Streamlit | 29 |
+| 6 (optionnel) | Orchestration mensuelle avec Airflow | 6 |
 
 ## Organisation du dépôt
 
@@ -56,45 +56,51 @@ NYC TLC — fichiers Parquet mensuels
 
 ## Prérequis
 
-- Docker Desktop (avec WSL 2 sous Windows) ;
-- Java 17 ou 21 (sbt est téléchargé automatiquement par `sbtw.ps1`) ;
-- [uv](https://docs.astral.sh/uv/) pour les exercices Python ;
-- **Sous Windows uniquement** : `winutils.exe` et `hadoop.dll` (Hadoop 3.4) dans `%HADOOP_HOME%\bin`, sinon Spark ne peut pas écrire de fichiers.
+Docker et Docker Compose, Java 17, sbt, [uv](https://docs.astral.sh/uv/).
 
-## Démarrage rapide (PowerShell)
+## Lancer tout le projet
 
-Depuis la racine du dépôt :
+Depuis la racine du dépôt. Les identifiants sont ceux de développement définis
+dans `docker-compose.yml`.
 
-```powershell
+```bash
 # 1. Infrastructure
 docker compose up -d rustfs postgres
 
 # 2. Data Warehouse (exo 3)
-docker compose exec -T postgres psql -U nyc -d nyc_dw -v ON_ERROR_STOP=1 -f /sql/creation.sql
-docker compose exec -T postgres psql -U nyc -d nyc_dw -v ON_ERROR_STOP=1 -f /sql/insertion.sql
-docker compose exec -T postgres psql -U nyc -d nyc_dw -v ON_ERROR_STOP=1 -f /sql/import_zones.sql
-```
+for f in creation insertion import_zones; do
+  docker compose exec -T postgres psql -U nyc -d nyc_dw -v ON_ERROR_STOP=1 -f /sql/$f.sql
+done
 
-3. Déposer `yellow_tripdata_2026-01.parquet` dans le bucket `nyc-raw` (console RustFS : <http://localhost:9001>), ou lancer l'exercice 1.
+# 3. Collecte vers RustFS (exo 1) : bucket nyc-raw, puis téléchargement
+uv run --no-project --with boto3 python -c "import boto3; boto3.client('s3', endpoint_url='http://localhost:9000', aws_access_key_id='rustfsadmin', aws_secret_access_key='rustfsadmin', region_name='us-east-1').create_bucket(Bucket='nyc-raw')"
+export AWS_ACCESS_KEY_ID=rustfsadmin AWS_SECRET_ACCESS_KEY=rustfsadmin PG_PASSWORD=nyc_dw
+(cd exo1_data_retrieval && sbt test run)
 
-```powershell
-# 4. Pipeline Spark (exo 2)
-cd exo2_data_ingestion
-$env:AWS_ACCESS_KEY_ID="rustfsadmin"
-$env:AWS_SECRET_ACCESS_KEY="rustfsadmin"
-$env:PG_PASSWORD="nyc_dw"
-powershell -ExecutionPolicy Bypass -File .\sbtw.ps1 "runMain cytech.ingestion.UnifiedPipeline"
-cd ..
+# 4. Job Spark à deux branches (exo 2), environ 8 min
+(cd exo2_data_ingestion && sbt test run)
+docker compose exec -T postgres psql -U nyc -d nyc_dw -f /sql/verification_unifie.sql
 
 # 5. Dashboard (exo 4) -> http://localhost:8501
-cd exo4_dashboard
-uv sync
-uv run streamlit run app.py
+(cd exo4_dashboard && uv sync && uv run pytest && uv run streamlit run app.py)
 ```
 
-Pour le modèle ML et Airflow, voir les README de `exo5_ml_prediction_service/` et `exo6_orchestration/`.
+Pour le Machine Learning (exo 5), dans un autre terminal :
 
-> Les identifiants ci-dessus sont ceux de **développement local** définis dans `docker-compose.yml`. Ne jamais committer de vrais secrets ni de fichiers `.parquet`.
+```bash
+cd exo5_ml_prediction_service
+uv sync && uv run pytest
+uv run python train.py                          # crée modele.joblib, affiche le RMSE
+uv run python predict.py                        # prix de deux courses d'exemple
+# puis, chacun dans son terminal :
+uv run uvicorn api:app --port 8000              # API -> http://localhost:8000/docs
+uv run streamlit run app.py --server.port 8502  # front -> http://localhost:8502
+```
+
+L'orchestration Airflow (exo 6) est décrite dans `exo6_orchestration/README.md`
+(interface sur <http://localhost:8088>).
+
+Ne jamais committer de vrais secrets ni de fichiers `.parquet`.
 
 ## Résultats — janvier 2026
 
