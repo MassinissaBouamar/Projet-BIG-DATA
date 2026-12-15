@@ -255,47 +255,7 @@ object UnifiedPipeline {
           "left"
         )
 
-      val facts = enriched.select(
-        to_date(lit(SourceMonth)).alias("source_month"),
-        lit(SourceFile).alias("source_file"),
-        col("tpep_pickup_datetime").alias("pickup_datetime"),
-        col("tpep_dropoff_datetime").alias("dropoff_datetime"),
-        date_format(col("tpep_pickup_datetime"), "yyyyMMdd")
-          .cast("int").alias("pickup_date_key"),
-        date_format(col("tpep_dropoff_datetime"), "yyyyMMdd")
-          .cast("int").alias("dropoff_date_key"),
-        hour(col("tpep_pickup_datetime"))
-          .cast("smallint").alias("pickup_hour"),
-        hour(col("tpep_dropoff_datetime"))
-          .cast("smallint").alias("dropoff_hour"),
-        coalesce(col("known_pickup_id"), lit(0))
-          .cast("int").alias("pickup_location_id"),
-        coalesce(col("known_dropoff_id"), lit(0))
-          .cast("int").alias("dropoff_location_id"),
-        when(col("VendorID").cast("int").isin(1, 2, 6, 7),
-          col("VendorID").cast("smallint"))
-          .otherwise(lit(-1).cast("smallint")).alias("vendor_id"),
-        when(col("payment_type").cast("int").isin(0, 1, 2, 3, 4, 5, 6),
-          col("payment_type").cast("smallint"))
-          .otherwise(lit(-1).cast("smallint")).alias("payment_type"),
-        when(col("RatecodeID").cast("int").isin(1, 2, 3, 4, 5, 6, 99),
-          col("RatecodeID").cast("smallint"))
-          .otherwise(lit(-1).cast("smallint")).alias("ratecode_id"),
-        col("passenger_count").cast("int").alias("passenger_count"),
-        when(col("store_and_fwd_flag").isin("Y", "N"),
-          col("store_and_fwd_flag"))
-          .otherwise(lit(null).cast("string")).alias("store_and_fwd_flag"),
-        col("trip_distance").cast("double").alias("trip_distance"),
-        expr("timestampdiff(SECOND, tpep_pickup_datetime, " +
-          "tpep_dropoff_datetime)")
-          .cast("int").alias("trip_duration_seconds"),
-        col("fare_amount").cast("decimal(14,2)").alias("fare_amount"),
-        col("tip_amount").cast("decimal(14,2)").alias("tip_amount"),
-        col("total_amount").cast("decimal(14,2)").alias("total_amount"),
-        col("statut_qualite").alias("quality_status"),
-        coalesce(col("alertes_qualite"), lit(""))
-          .alias("quality_alerts")
-      )
+      val facts = FactTransform.toFacts(enriched, SourceMonth, SourceFile)
 
       // On cree une copie de la structure cible sans ses contraintes ni
       // ses colonnes auto-generees. La table fact_trip reste intacte.
