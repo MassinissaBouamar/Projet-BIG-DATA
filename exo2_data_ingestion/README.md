@@ -1,8 +1,8 @@
-# Exercice 2 — Nettoyage et ingestion multibranche
+# Exercice 2 : nettoyage et ingestion multi-branche
 
 Un seul job Spark (`UnifiedPipeline`) lit le Parquet brut des taxis jaunes de
-New York dans **RustFS**, applique le **contrat de schéma** puis le **contrat
-qualité**, et alimente deux branches à partir du même résultat :
+New York dans RustFS, vérifie d'abord son schéma, puis le contrat qualité, et
+alimente les deux branches avec le même résultat :
 
 ```text
 s3a://nyc-raw/yellow_tripdata_2026-01.parquet   (brut, jamais modifié)
@@ -35,35 +35,34 @@ exo2_data_ingestion/
         ├── SparkTestSession.scala # SparkSession locale + course de référence
         ├── TripSchemaSpec.scala   # 9 tests du contrat de schéma
         ├── QualityRulesSpec.scala # 38 tests : chaque règle, ses cas limites et la priorité des statuts
-        └── FactTransformSpec.scala # 9 tests : clés, membres « inconnu », colonnes de dw.fact_trip
+        ├── FactTransformSpec.scala # 9 tests : clés, membres « inconnu », colonnes de dw.fact_trip
+        └── UnifiedPipelineSpec.scala # 4 tests : choix du mois (--month, PIPELINE_MONTH)
 ```
 
 ### Choix de conception
 
-- **Dataset typé** : `TripRecord` décrit les 20 colonnes du dictionnaire TLC avec
-  des `Option` (aucune valeur `null` manipulée dans le code). `TripSchema.conform`
-  vérifie les colonnes obligatoires, convertit les types (anciens fichiers en
-  `double`, `airport_fee` en minuscules) et renvoie un `Dataset[TripRecord]` :
-  un fichier mal formé est refusé dès la lecture (« parse, don't validate »).
-- **Règles déclaratives** : chaque règle est une valeur `Rule(code, bloquante,
-  description, condition)`. Les conditions sont des expressions Spark SQL,
-  optimisées par Catalyst ; ajouter une règle revient à ajouter une ligne.
-- **Aucune imputation** : on ne remplit ni ne supprime aucune valeur (`na.fill`
-  et `na.drop` ne sont pas utilisés). La donnée publiée par la TLC est conservée
-  telle quelle et l'anomalie est tracée. Côté Data Warehouse, les codes inconnus
-  pointent vers le membre `-1` des dimensions et les zones inconnues vers la
-  zone `0` (voir `FactTransform`).
-- **Fonctions pures testables** : `TripSchema.conform`, `QualityRules.classify`
-  et `FactTransform.toFacts` ne lisent ni RustFS ni PostgreSQL ; elles sont
-  testées sur des courses synthétiques.
+- `TripRecord` décrit les 20 colonnes du dictionnaire TLC, toutes en `Option` :
+  le code ne manipule jamais `null`. `TripSchema.conform` vérifie les colonnes
+  obligatoires, convertit les types (anciens fichiers en `double`, `airport_fee`
+  en minuscules) et renvoie un `Dataset[TripRecord]`. Un fichier mal formé est
+  donc refusé dès la lecture.
+- Chaque règle est une valeur `Rule(code, bloquante, description, condition)`.
+  Les conditions sont des expressions Spark SQL, que Catalyst optimise. Ajouter
+  une règle, c'est ajouter une ligne.
+- On ne remplit et on ne supprime aucune valeur (pas de `na.fill` ni de
+  `na.drop`). La donnée publiée par la TLC reste telle quelle et l'anomalie est
+  tracée. Côté Data Warehouse, un code inconnu pointe vers le membre `-1` de sa
+  dimension et une zone inconnue vers la zone `0` (voir `FactTransform`).
+- `TripSchema.conform`, `QualityRules.classify` et `FactTransform.toFacts` ne
+  lisent ni RustFS ni PostgreSQL : on les teste sur des courses fabriquées.
 
 ## Contrat qualité
 
-Une course est **REJETEE** si au moins une règle bloquante est enfreinte ; elle
-part en quarantaine. Sinon, elle est **A_VERIFIER** si au moins une alerte est
-levée, **VALIDE** dans le cas contraire. Les courses `A_VERIFIER` sont
-conservées : certaines anomalies ont un sens métier (remboursements, litiges,
-courses annulées). Plusieurs codes sont séparés par ` | `.
+Une course est `REJETE` dès qu'une règle bloquante est enfreinte, et part en
+quarantaine. Sinon elle est `A_VERIFIER` si au moins une alerte est levée,
+`VALIDE` sinon. On garde les courses `A_VERIFIER` parce que certaines anomalies
+ont un sens métier (remboursements, litiges, courses annulées). Quand une course
+a plusieurs codes, ils sont séparés par ` | `.
 
 Référence : [dictionnaire NYC TLC Yellow Taxi](https://www.nyc.gov/assets/tlc/downloads/pdf/data_dictionary_trip_records_yellow.pdf)
 et `exo3_sql_olap/taxi_zone_lookup.csv`.
@@ -104,54 +103,91 @@ et `exo3_sql_olap/taxi_zone_lookup.csv`.
 | `DUREE_EXCESSIVE` | course de plus de 24 h |
 | `DISTANCE_EXCESSIVE` | `trip_distance > 200` miles |
 
-Les barèmes `mta_tax` et `improvement_surcharge` sont comparés **en valeur
-absolue** : une course annulée porte les mêmes montants, au signe près, et ne
-doit pas être signalée deux fois (elle l'est déjà par `COMPOSANTE_NEGATIVE`).
+Les barèmes `mta_tax` et `improvement_surcharge` sont comparés en valeur
+absolue : une course annulée porte les mêmes montants au signe près, et elle est
+déjà signalée par `COMPOSANTE_NEGATIVE`, inutile de la signaler deux fois.
 Les colonnes `congestion_surcharge`, `Airport_fee` et `cbd_congestion_fee` sont
-facultatives : elles n'existent pas dans les fichiers antérieurs à
-l'introduction de ces frais (la `cbd_congestion_fee` date de janvier 2025).
+facultatives, parce qu'elles n'existent pas dans les fichiers plus anciens que
+ces frais (la `cbd_congestion_fee` date de janvier 2025).
 
-### Non contrôlé volontairement
+### Ce qu'on ne contrôle pas, exprès
 
-- **Somme des composantes = `total_amount`** : sur janvier 2026, environ
-  1,43 million de courses présentent un écart entre `total_amount` et la somme
-  des 9 composantes, avec des valeurs récurrentes (+2,50 $ ou −3,25 $) que le
-  dictionnaire TLC n'explique pas. Une règle sur cet écart signalerait plus
-  d'un tiers des courses sans distinguer d'erreur réelle : elle n'est donc pas
-  retenue, et l'écart est documenté dans le rapport.
-- **Mois de la course** : quelques courses de fin décembre figurent dans le
-  fichier de janvier (publication TLC) ; elles restent valides et sont datées
-  correctement dans la dimension date.
+- La somme des composantes face à `total_amount` : sur janvier 2026, environ
+  1,43 million de courses ont un écart, souvent les mêmes valeurs (+2,50 $ ou
+  −3,25 $), que le dictionnaire TLC n'explique pas. Une règle là-dessus
+  signalerait plus d'un tiers des courses sans repérer de vraie erreur, donc on
+  ne l'a pas mise. L'écart est expliqué dans le rapport.
+- Le mois de la course : quelques courses de fin décembre sont dans le fichier
+  de janvier (c'est la TLC qui les publie ainsi). Elles restent valides et sont
+  datées correctement dans la dimension date.
 
-## Lancement (Linux / macOS)
+## Lancement
 
-Prérequis : JDK 17, sbt, Docker. Depuis la racine du dépôt :
+Depuis la racine du dépôt. Le Parquet brut doit être dans RustFS (exercice 1)
+et le schéma SQL doit exister (exercice 3).
 
 ```bash
-docker compose up -d rustfs postgres
-# le Parquet brut doit être présent : voir exo1_data_retrieval
-# le schéma SQL doit exister : voir exo3_sql_olap
 cd exo2_data_ingestion
-sbt test                                   # 56 tests, sans RustFS ni PostgreSQL
+sbt test                                   # 60 tests, sans RustFS ni PostgreSQL
 
-export AWS_ACCESS_KEY_ID=rustfsadmin       # identifiants du docker-compose local
-export AWS_SECRET_ACCESS_KEY=rustfsadmin
-read -rsp "Mot de passe PostgreSQL : " PG_PASSWORD; export PG_PASSWORD
+export AWS_ACCESS_KEY_ID=rustfsadmin AWS_SECRET_ACCESS_KEY=rustfsadmin
+export PG_PASSWORD=nyc_dw                  # identifiants du docker-compose
 
 sbt "runMain cytech.ingestion.UnifiedPipeline --dry-run"   # lit et contrôle, n'écrit rien
-sbt run                                                     # branches 1 et 2
+sbt run                                                     # branches 1 et 2, environ 8 min
 ```
 
-Sous Windows, remplacer `export VAR=valeur` par `$env:VAR="valeur"` et
-`sbt` par `.\sbtw.ps1`. Variables facultatives : `S3_ENDPOINT`
-(`http://localhost:9000`), `S3_BUCKET` (`nyc-raw`), `PG_JDBC_URL`
-(`jdbc:postgresql://localhost:5432/nyc_dw`), `PG_USER` (`nyc`).
-Le détail des branches, de l'idempotence et des vérifications SQL est dans
-[`README_PIPELINE_UNIFIE.md`](README_PIPELINE_UNIFIE.md).
+Variables facultatives : `S3_ENDPOINT` (`http://localhost:9000`), `S3_BUCKET`
+(`nyc-raw`), `PG_JDBC_URL` (`jdbc:postgresql://localhost:5432/nyc_dw`),
+`PG_USER` (`nyc`), `SPARK_MASTER` (`local[2]`).
 
-## Résultats — janvier 2026
+Messages attendus sur janvier 2026 :
 
-Exécution complète du 14/12/2026 (`local[2]`, 5 min 20 s) :
+```text
+=== SOURCE BRUTE : 3724889 COURSES ===
+=== CONSERVEES : 3724888 ; REJETEES : 1 ===
+=== BRANCHE 1 OK : 3724888 + 1 ===
+Lignes en staging : 3724888
+=== CHARGEMENT COMMIT : 3724888 COURSES ===
+=== PIPELINE UNIFIE TERMINE ===
+```
+
+Puis la vérification côté SQL, depuis la racine :
+
+```bash
+docker compose exec -T postgres psql -U nyc -d nyc_dw -f /sql/verification_unifie.sql
+```
+
+### Autre mois
+
+Par défaut le job traite janvier 2026. Pour un autre mois, le Parquet
+`yellow_tripdata_AAAA-MM.parquet` doit être à la racine du bucket :
+
+```bash
+sbt "runMain cytech.ingestion.UnifiedPipeline --month=2026-02"
+```
+
+Les sorties deviennent `processed/yellow_2026_02` et `quarantine/yellow_2026_02`.
+Les courses qui ne rentrent pas dans le Data Warehouse (date hors calendrier SQL,
+durée négative, montant non représentable) partent en quarantaine avec le motif
+`HORS_CONTRAT_DW` au lieu de bloquer le mois. Le DAG Airflow de l'exercice 6
+lance le job de cette façon chaque mois.
+
+### Relancer un mois
+
+La transaction SQL supprime puis réinsère seulement les lignes du fichier traité :
+relancer le job ne crée pas de doublons. `trip_id` et `ingested_at` sont en
+revanche régénérés. `staging.fact_trip_load` est une table de travail partagée,
+d'où le verrou PostgreSQL qui empêche deux lancements en même temps.
+
+RustFS et PostgreSQL ne sont pas dans une même transaction : si la branche 2
+échoue, PostgreSQL garde l'ancien lot alors que les Parquet de la branche 1 ont
+peut-être déjà été remplacés. Relancer le job réaligne les deux.
+
+## Résultats sur janvier 2026
+
+Exécution complète du 14/12/2026 (`local[2]`, 5 min 20 s ; refaite le 15/12 sur
+une installation neuve avec les mêmes chiffres) :
 
 | Mesure | Courses |
 |---|---:|
