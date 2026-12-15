@@ -193,6 +193,13 @@ class QualityRulesSpec extends AnyFunSuite with Matchers with SparkTestSession {
       ._1 shouldBe QualityRules.Valide
   }
 
+  test("plus de 6 passagers : alerte ; 6 passagers acceptes") {
+    assertAlert(validTrip.copy(passenger_count = Some(9L)),
+      "PASSAGERS_EXCESSIFS")
+    single(validTrip.copy(passenger_count = Some(6L)))._1 shouldBe
+      QualityRules.Valide
+  }
+
   test("chaque composante tarifaire negative declenche COMPOSANTE_NEGATIVE") {
     val negatives = Seq(
       validTrip.copy(fare_amount = Some(-1.0)),
@@ -240,6 +247,24 @@ class QualityRulesSpec extends AnyFunSuite with Matchers with SparkTestSession {
     assertAlert(validTrip.copy(payment_type = Some(2L)), "POURBOIRE_ESPECES")
     single(validTrip.copy(payment_type = Some(2L), tip_amount = Some(0.0)))
       ._1 shouldBe QualityRules.Valide
+  }
+
+  test("duree nulle : alerte") {
+    assertAlert(validTrip.copy(tpep_dropoff_datetime = Some(Pickup)),
+      "DUREE_NULLE")
+  }
+
+  test("duree superieure a 24 h : alerte ; 24 h exactement acceptees") {
+    assertAlert(
+      validTrip.copy(tpep_dropoff_datetime = Some(Pickup.plusHours(30))),
+      "DUREE_EXCESSIVE")
+    single(validTrip.copy(tpep_dropoff_datetime = Some(Pickup.plusHours(24))))
+      ._1 shouldBe QualityRules.Valide
+  }
+
+  test("distance superieure a 200 miles : alerte") {
+    assertAlert(validTrip.copy(trip_distance = Some(350.0)),
+      "DISTANCE_EXCESSIVE")
   }
 
   test("les composantes facultatives absentes ne declenchent aucune alerte") {

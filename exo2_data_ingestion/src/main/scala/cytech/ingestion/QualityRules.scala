@@ -136,6 +136,9 @@ object QualityRules {
       s"Zone de depart ou d'arrivee $UnknownZone (Unknown dans le referentiel)",
       col("PULocationID") === UnknownZone ||
         col("DOLocationID") === UnknownZone),
+    Rule("PASSAGERS_EXCESSIFS", blocking = false,
+      s"Plus de $MaxPassengers passagers",
+      col("passenger_count") > MaxPassengers),
     Rule("COMPOSANTE_NEGATIVE", blocking = false,
       "Au moins une composante tarifaire negative",
       FareComponents.map(c => col(c) < 0).reduce(_ || _)),
@@ -151,7 +154,14 @@ object QualityRules {
     Rule("POURBOIRE_ESPECES", blocking = false,
       "Pourboire renseigne pour un paiement en especes " +
         "(non enregistre d'apres le dictionnaire TLC)",
-      col("payment_type") === CashPayment && col("tip_amount") > 0)
+      col("payment_type") === CashPayment && col("tip_amount") > 0),
+    Rule("DUREE_NULLE", blocking = false,
+      "Prise en charge et depose a la meme seconde", dropoff === pickup),
+    Rule("DUREE_EXCESSIVE", blocking = false,
+      "Course de plus de 24 heures", durationSeconds > MaxDurationSeconds),
+    Rule("DISTANCE_EXCESSIVE", blocking = false,
+      s"Distance superieure a $MaxDistanceMiles miles",
+      distance > MaxDistanceMiles)
   )
 
   val BlockingRules: Seq[Rule] = Rules.filter(_.blocking)
