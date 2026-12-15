@@ -114,7 +114,8 @@ object UnifiedPipeline {
 
     Class.forName("org.postgresql.Driver")
     val control = DriverManager.getConnection(jdbcUrl, user, password)
-    var spark: SparkSession = null
+    // Option plutot que null : rien a arreter si on echoue avant Spark.
+    var sparkSession: Option[SparkSession] = None
     var locked = false
 
     try {
@@ -126,7 +127,7 @@ object UnifiedPipeline {
       ) == 1
       require(locked, "Une autre ingestion mensuelle est en cours")
 
-      spark = SparkSession.builder()
+      val spark = SparkSession.builder()
         .appName(s"NYC Taxi $month - Un seul job Spark, deux branches")
         .master(sys.env.getOrElse("SPARK_MASTER", "local[2]"))
         .config("spark.sql.session.timeZone", "America/New_York")
@@ -141,6 +142,7 @@ object UnifiedPipeline {
           "org.apache.hadoop.fs.s3a.SimpleAWSCredentialsProvider"
         )
         .getOrCreate()
+      sparkSession = Some(spark)
 
       spark.sparkContext.setLogLevel("WARN")
 
@@ -321,7 +323,7 @@ object UnifiedPipeline {
       println("=== PIPELINE UNIFIE TERMINE ===")
 
     } finally {
-      if (spark != null) spark.stop()
+      sparkSession.foreach(_.stop())
       if (locked) {
         try {
           execute(control, s"SELECT pg_advisory_unlock($StagingLockId)")
