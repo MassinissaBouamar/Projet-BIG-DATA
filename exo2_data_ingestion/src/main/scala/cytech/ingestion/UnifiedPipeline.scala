@@ -318,14 +318,6 @@ object UnifiedPipeline {
         control.setAutoCommit(true)
       }
 
-      val pilotCount = scalarLong(
-        control,
-        s"SELECT COUNT(*) FROM $FinalTable " +
-          "WHERE source_file = 'yellow_tripdata_2026-01.parquet#pilot100'"
-      )
-      if (pilotCount > 0) {
-        println(s"ATTENTION : $pilotCount lignes #pilot100 restent en base.")
-      }
       println("=== PIPELINE UNIFIE TERMINE ===")
 
     } finally {
