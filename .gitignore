@@ -13,3 +13,7 @@ target/
 *.parquet
 data/
 .env
+
+# Python
+__pycache__/
+.venv/
