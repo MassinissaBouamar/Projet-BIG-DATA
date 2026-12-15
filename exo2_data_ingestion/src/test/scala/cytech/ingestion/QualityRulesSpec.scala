@@ -178,6 +178,20 @@ class QualityRulesSpec extends AnyFunSuite with Matchers with SparkTestSession {
     assertAlert(validTrip.copy(DOLocationID = Some(-3)), "ZONE_ARRIVEE_INVALIDE")
   }
 
+  // ---------------------------------------------------------------------
+  // Alertes ajoutees (colonnes non controlees auparavant)
+  // ---------------------------------------------------------------------
+
+  test("zone au-dela de 265 (absente du referentiel) : alerte") {
+    assertAlert(validTrip.copy(DOLocationID = Some(266)),
+      "ZONE_HORS_REFERENTIEL")
+  }
+
+  test("zone 264 (Unknown) : alerte ; zones 1 et 265 acceptees") {
+    assertAlert(validTrip.copy(PULocationID = Some(264)), "ZONE_INCONNUE")
+    single(validTrip.copy(PULocationID = Some(1), DOLocationID = Some(265)))
+      ._1 shouldBe QualityRules.Valide
+  }
 
   test("les composantes facultatives absentes ne declenchent aucune alerte") {
     single(validTrip.copy(congestion_surcharge = None, Airport_fee = None,

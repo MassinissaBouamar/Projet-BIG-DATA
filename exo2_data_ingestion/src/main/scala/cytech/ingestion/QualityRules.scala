@@ -125,7 +125,17 @@ object QualityRules {
       col("PULocationID").isNull || col("PULocationID") <= 0),
     Rule("ZONE_ARRIVEE_INVALIDE", blocking = false,
       "DOLocationID absent ou inferieur ou egal a 0",
-      col("DOLocationID").isNull || col("DOLocationID") <= 0)
+      col("DOLocationID").isNull || col("DOLocationID") <= 0),
+
+    // ---- Alertes ajoutees : colonnes jusque-la non controlees ----
+    Rule("ZONE_HORS_REFERENTIEL", blocking = false,
+      s"PULocationID ou DOLocationID superieur a $MaxZone " +
+        "(absent de taxi_zone_lookup.csv)",
+      col("PULocationID") > MaxZone || col("DOLocationID") > MaxZone),
+    Rule("ZONE_INCONNUE", blocking = false,
+      s"Zone de depart ou d'arrivee $UnknownZone (Unknown dans le referentiel)",
+      col("PULocationID") === UnknownZone ||
+        col("DOLocationID") === UnknownZone)
   )
 
   val BlockingRules: Seq[Rule] = Rules.filter(_.blocking)
